@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Image Blur — Rust/WASM</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <h1>Image Blur</h1>
+        <p class="subtitle">Local Rust + WebAssembly image blurring &amp; redaction. Nothing leaves your browser.</p>
+      </div>
+      <div class="top-actions">
+        <label class="btn" for="file-input">Open image</label>
+        <input id="file-input" type="file" accept="image/*" hidden />
+        <button id="sample-btn" class="btn btn-secondary" type="button">Try sample</button>
+        <button id="download-btn" class="btn btn-primary" type="button" disabled>Download</button>
+      </div>
+    </header>
+
+    <div id="status" class="status" role="status" aria-live="polite">Loading WebAssembly module…</div>
+
+    <main class="workspace">
+      <section class="stage-panel">
+        <div class="stage-toolbar">
+          <div class="segmented" role="tablist" aria-label="Preview mode">
+            <button type="button" class="seg-btn active" data-view="after">After</button>
+            <button type="button" class="seg-btn" data-view="split">Split</button>
+            <button type="button" class="seg-btn" data-view="before">Before</button>
+          </div>
+          <div class="hint" id="canvas-hint">Drag on the image to add blur regions. Empty = full image.</div>
+          <span class="dims" id="image-dims"></span>
+        </div>
+
+        <div id="dropzone" class="dropzone">
+          <div id="empty-state" class="empty-state">
+            <p class="empty-title">Drop an image here, click Open image, or paste (Ctrl/Cmd+V)</p>
+            <p class="empty-sub">Supports PNG, JPEG, WebP, GIF, BMP, TIFF, ICO, and browser-decoded formats.</p>
+          </div>
+          <div id="canvas-wrap" class="canvas-wrap hidden">
+            <canvas id="preview-canvas"></canvas>
+            <div id="split-handle" class="split-handle hidden" role="slider" aria-label="Split comparison position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"></div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="controls-panel" aria-label="Blur controls">
+        <div class="control-group">
+          <label for="mode-select">Blur mode</label>
+          <select id="mode-select">
+            <option value="gaussian">Gaussian</option>
+            <option value="box">Box (multi-pass)</option>
+            <option value="pixelate">Pixelate / Mosaic</option>
+            <option value="motion">Motion (directional)</option>
+            <option value="radial">Radial (zoom)</option>
+            <option value="tilt_shift">Tilt-Shift (depth band)</option>
+            <option value="solid">Solid Redact</option>
+          </select>
+        </div>
+
+        <div class="mode-controls" data-modes="gaussian tilt_shift">
+          <div class="control-group">
+            <div class="label-row">
+              <label for="sigma-range">Sigma</label>
+              <span id="sigma-val" class="val">6.0</span>
+            </div>
+            <input id="sigma-range" type="range" min="0" max="60" step="0.5" value="6" />
+          </div>
+        </div>
+
+        <div class="mode-controls hidden" data-modes="box">
+          <div class="control-group">
+            <div class="label-row">
+              <label for="radius-range">Radius (px)</label>
+              <span id="radius-val" class="val">8</span>
+            </div>
+            <input id="radius-range" type="range" min="0" max="60" step="1" value="8" />
+          </div>
+          <div class="control-group">
+            <div class="label-row">
+              <label for="passes-range">Passes</label>
+              <span id="passes-val" class="val">2</span>
+            </div>
+            <input id="passes-range" type="range" min="1" max="5" step="1" value="2" />
+          </div>
+        </div>
+
+        <div class="mode-controls hidden" data-modes="pixelate">
+          <div class="control-group">
+            <div class="label-row">
+              <label for="block-range">Block size (px)</label>
+              <span id="block-val" class="val">12</span>
+            </div>
+            <input id="block-range" type="range" min="2" max="96" step="1" value="12" />
+          </div>
+        </div>
+
+        <div class="mode-controls hidden" data-modes="motion">
+          <div class="control-group">
+            <div class="label-row">
+              <label for="motion-len-range">Length (px)</label>
+              <span id="motion-len-val" class="val">20</span>
+            </div>
+            <input id="motion-len-range" type="range" min="0" max="150" step="1" value="20" />
+          </div>
+          <div class="control-group">
+            <div class="label-row">
+              <label for="motion-angle-range">Angle (deg)</label>
+              <span id="motion-angle-val" class="val">0°</span>
+            </div>
+            <input id="motion-angle-range" type="range" min="-180" max="180" step="1" value="0" />
+          </div>
+        </div>
+
+        <div class="mode-controls hidden" data-modes="radial">
+          <div class="control-group">
+            <div class="label-row">
+              <label for="radial-strength-range">Strength</label>
+              <span id="radial-strength-val" class="val">0.35</span>
+            </div>
+            <input id="radial-strength-range" type="range" min="0" max="1" step="0.01" value="0.35" />
+          </div>
+          <div class="control-group">
+            <div class="label-row">
+              <label for="radial-cx-range">Center X</label>
+              <span id="radial-cx-val" class="val">50%</span>
+            </div>
+            <input id="radial-cx-range" type="range" min="0" max="1" step="0.01" value="0.5" />
+          </div>
+          <div class="control-group">
+            <div class="label-row">
+              <label for="radial-cy-range">Center Y</label>
+              <span id="radial-cy-val" class="val">50%</span>
+            </div>
+            <input id="radial-cy-range" type="range" min="0" max="1" step="0.01" value="0.5" />
+          </div>
+          <div class="control-group">
+            <div class="label-row">
+              <label for="radial-samples-range">Samples</label>
+              <span id="radial-samples-val" class="val">20</span>
+            </div>
+            <input id="radial-samples-range" type="range" min="4" max="48" step="1" value="20" />
+          </div>
+        </div>
+
+        <div class="mode-controls hidden" data-modes="tilt_shift">
+          <div class="control-group">
+            <div class="label-row">
+              <label for="tilt-y-range">Focus band Y</label>
+              <span id="tilt-y-val" class="val">50%</span>
+            </div>
+            <input id="tilt-y-range" type="range" min="0" max="1" step="0.01" value="0.5" />
+          </div>
+          <div class="control-group">
+            <div class="label-row">
+              <label for="tilt-width-range">Focus width</label>
+              <span id="tilt-width-val" class="val">16%</span>
+            </div>
+            <input id="tilt-width-range" type="range" min="0.01" max="0.5" step="0.01" value="0.16" />
+          </div>
+          <div class="control-group">
+            <div class="label-row">
+              <label for="tilt-falloff-range">Falloff</label>
+              <span id="tilt-falloff-val" class="val">18%</span>
+            </div>
+            <input id="tilt-falloff-range" type="range" min="0.01" max="0.5" step="0.01" value="0.18" />
+          </div>
+          <div class="control-group">
+            <div class="label-row">
+              <label for="tilt-angle-range">Tilt angle</label>
+              <span id="tilt-angle-val" class="val">0°</span>
+            </div>
+            <input id="tilt-angle-range" type="range" min="-90" max="90" step="1" value="0" />
+          </div>
+        </div>
+
+        <div class="mode-controls hidden" data-modes="solid">
+          <div class="control-group">
+            <label for="solid-color">Redaction color</label>
+            <input id="solid-color" type="color" value="#111827" />
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="control-group">
+          <div class="label-row">
+            <span class="group-title">Regions (<span id="region-count">0</span>)</span>
+            <div class="inline-btns">
+              <button id="undo-region-btn" class="btn btn-xs" type="button" disabled>Undo</button>
+              <button id="clear-regions-btn" class="btn btn-xs" type="button" disabled>Clear</button>
+            </div>
+          </div>
+          <label class="checkbox-row">
+            <input id="invert-regions" type="checkbox" />
+            <span>Invert mask (keep regions sharp)</span>
+          </label>
+          <div class="label-row">
+            <label for="feather-range">Edge feather (px)</label>
+            <span id="feather-val" class="val">0</span>
+          </div>
+          <input id="feather-range" type="range" min="0" max="60" step="1" value="0" />
+        </div>
+
+        <hr class="divider" />
+
+        <div class="control-group">
+          <label for="format-select">Export format</label>
+          <select id="format-select">
+            <option value="png">PNG (lossless)</option>
+            <option value="jpeg">JPEG</option>
+            <option value="webp">WebP (lossless)</option>
+          </select>
+        </div>
+
+        <div id="quality-group" class="control-group hidden">
+          <div class="label-row">
+            <label for="quality-range">JPEG quality</label>
+            <span id="quality-val" class="val">90</span>
+          </div>
+          <input id="quality-range" type="range" min="1" max="100" step="1" value="90" />
+        </div>
+
+        <button id="reset-btn" class="btn btn-secondary full-width" type="button">Reset controls</button>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module">
+    import init, {
+      ready_message,
+      blur_rgba,
+      encode_rgba,
+    } from './pkg/dd3922dc2de26b4650a8/image_blur.min.js';
+    import { mountApp } from './app.js';
+
+    const statusEl = document.getElementById('status');
+    try {
+      await init();
+      mountApp({ ready_message, blur_rgba, encode_rgba });
+    } catch (err) {
+      console.error('WASM initialization failed:', err);
+      statusEl.textContent = `Failed to initialize WebAssembly module: ${err?.message || err}`;
+      statusEl.classList.add('error');
+    }
+  </script>
+</body>
+</html>

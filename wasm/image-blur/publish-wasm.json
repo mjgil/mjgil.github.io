@@ -1,0 +1,7 @@
+{
+  "app": "image-blur",
+  "builder": "wasm-pack",
+  "bundleHash": "dd3922dc2de26b4650a8",
+  "sourceCommit": "8a9eb51206bc94dd68dd6d69cb7725343ea98e39",
+  "sourceDirty": false
+}
