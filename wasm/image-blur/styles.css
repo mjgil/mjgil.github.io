@@ -150,7 +150,8 @@ h1 {
   padding: 2px;
 }
 
-.seg-btn {
+.seg-btn,
+.tool-btn {
   border: none;
   background: transparent;
   color: var(--muted);
@@ -160,9 +161,25 @@ h1 {
   cursor: pointer;
 }
 
-.seg-btn.active {
+.seg-btn.active,
+.tool-btn.active {
   background: var(--accent-strong);
   color: var(--text);
+}
+
+.inspector {
+  background: var(--panel-alt);
+  border: 1px solid #ea580c;
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.btn-danger {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .hint {

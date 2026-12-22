@@ -21,7 +21,7 @@
       </div>
     </header>
 
-    <div id="status" class="status" role="status" aria-live="polite">Loading WebAssembly module…</div>
+    <div id="status" class="status" role="status" aria-live="polite">Loading WebAssembly worker…</div>
 
     <main class="workspace">
       <section class="stage-panel">
@@ -31,20 +31,25 @@
             <button type="button" class="seg-btn" data-view="split">Split</button>
             <button type="button" class="seg-btn" data-view="before">Before</button>
           </div>
-          <div class="hint" id="canvas-hint">Drag on the image to add blur regions. Empty = full image.</div>
+          <div class="segmented" role="tablist" aria-label="Draw tool">
+            <button type="button" class="tool-btn active" data-tool="rect">Rect</button>
+            <button type="button" class="tool-btn" data-tool="ellipse">Ellipse</button>
+            <button type="button" class="tool-btn" data-tool="brush">Brush</button>
+          </div>
           <span class="dims" id="image-dims"></span>
         </div>
 
         <div id="dropzone" class="dropzone">
           <div id="empty-state" class="empty-state">
             <p class="empty-title">Drop an image here, click Open image, or paste (Ctrl/Cmd+V)</p>
-            <p class="empty-sub">Supports PNG, JPEG, WebP, GIF, BMP, TIFF, ICO, and browser-decoded formats.</p>
+            <p class="empty-sub">Processed in a background Web Worker. Supports all browser-decoded formats.</p>
           </div>
           <div id="canvas-wrap" class="canvas-wrap hidden">
             <canvas id="preview-canvas"></canvas>
             <div id="split-handle" class="split-handle hidden" role="slider" aria-label="Split comparison position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"></div>
           </div>
         </div>
+        <div class="hint" id="canvas-hint">Drag to add regions, click a region to move/resize/override, or switch to Brush. Empty = full image.</div>
       </section>
 
       <aside class="controls-panel" aria-label="Blur controls">
@@ -59,6 +64,14 @@
             <option value="tilt_shift">Tilt-Shift (depth band)</option>
             <option value="solid">Solid Redact</option>
           </select>
+        </div>
+
+        <div id="brush-size-group" class="control-group hidden">
+          <div class="label-row">
+            <label for="brush-size-range">Brush radius (px)</label>
+            <span id="brush-size-val" class="val">24</span>
+          </div>
+          <input id="brush-size-range" type="range" min="4" max="100" step="1" value="24" />
         </div>
 
         <div class="mode-controls" data-modes="gaussian tilt_shift">
@@ -184,11 +197,38 @@
           </div>
         </div>
 
+        <div id="region-inspector" class="inspector hidden">
+          <div class="label-row">
+            <span class="group-title">Selected region #<span id="sel-region-num">1</span></span>
+            <button id="delete-region-btn" class="btn btn-xs btn-danger" type="button">Delete</button>
+          </div>
+          <div class="control-group">
+            <label for="sel-shape">Shape</label>
+            <select id="sel-shape">
+              <option value="rect">Rectangle</option>
+              <option value="ellipse">Ellipse</option>
+            </select>
+          </div>
+          <div class="control-group">
+            <label for="sel-mode">Mode override</label>
+            <select id="sel-mode">
+              <option value="">Use global mode</option>
+              <option value="gaussian">Gaussian</option>
+              <option value="box">Box</option>
+              <option value="pixelate">Pixelate</option>
+              <option value="motion">Motion</option>
+              <option value="radial">Radial</option>
+              <option value="tilt_shift">Tilt-Shift</option>
+              <option value="solid">Solid Redact</option>
+            </select>
+          </div>
+        </div>
+
         <hr class="divider" />
 
         <div class="control-group">
           <div class="label-row">
-            <span class="group-title">Regions (<span id="region-count">0</span>)</span>
+            <span class="group-title">Masks (<span id="region-count">0</span> / <span id="brush-count">0</span>)</span>
             <div class="inline-btns">
               <button id="undo-region-btn" class="btn btn-xs" type="button" disabled>Undo</button>
               <button id="clear-regions-btn" class="btn btn-xs" type="button" disabled>Clear</button>
@@ -196,7 +236,7 @@
           </div>
           <label class="checkbox-row">
             <input id="invert-regions" type="checkbox" />
-            <span>Invert mask (keep regions sharp)</span>
+            <span>Invert mask (keep sharp)</span>
           </label>
           <div class="label-row">
             <label for="feather-range">Edge feather (px)</label>
@@ -212,13 +252,14 @@
           <select id="format-select">
             <option value="png">PNG (lossless)</option>
             <option value="jpeg">JPEG</option>
-            <option value="webp">WebP (lossless)</option>
+            <option value="webp_lossless">WebP (lossless)</option>
+            <option value="webp_lossy">WebP (lossy)</option>
           </select>
         </div>
 
         <div id="quality-group" class="control-group hidden">
           <div class="label-row">
-            <label for="quality-range">JPEG quality</label>
+            <label for="quality-range">Quality</label>
             <span id="quality-val" class="val">90</span>
           </div>
           <input id="quality-range" type="range" min="1" max="100" step="1" value="90" />
@@ -230,17 +271,14 @@
   </div>
 
   <script type="module">
-    import init, {
-      ready_message,
-      blur_rgba,
-      encode_rgba,
-    } from './pkg/dd3922dc2de26b4650a8/image_blur.min.js';
+    import init, { ready_message } from './pkg/4d5e4acda54c1c3f3cad/image_blur.min.js';
     import { mountApp } from './app.js';
 
+    const wasmEntryUrl = new URL('./pkg/4d5e4acda54c1c3f3cad/image_blur.min.js', import.meta.url).href;
     const statusEl = document.getElementById('status');
     try {
       await init();
-      mountApp({ ready_message, blur_rgba, encode_rgba });
+      mountApp({ wasmEntryUrl, fallbackReady: ready_message() });
     } catch (err) {
       console.error('WASM initialization failed:', err);
       statusEl.textContent = `Failed to initialize WebAssembly module: ${err?.message || err}`;
